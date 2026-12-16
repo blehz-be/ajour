@@ -279,7 +279,7 @@ async fn parse_addon_folders(
                         Flavor::Retail => vec!["Mainline"],
                         Flavor::ClassicEra => vec!["Classic", "Vanilla"],
                         Flavor::ClassicTbc => vec!["BCC", "TBC"],
-                        Flavor::Forever => vec!["Forever"],
+                        Flavor::Forever => vec!["Forever", "Camelot"],
                         _ => vec![],
                     };
 
@@ -1073,7 +1073,7 @@ static RE_PARSING_PATTERNS: Lazy<ParsingPatterns> = Lazy::new(|| {
     ParsingPatterns {
         extra_inclusion_regex: Regex::new(r#"(?i)^[^/\\]+[/\\]Bindings\.xml$"#).unwrap(),
         initial_inclusion_regex: Regex::new(
-            r#"(?i)^([^/\\]+)[/\\]\1([-|_](mainline|bcc|tbc|classic|vanilla|forever))?\.toc$"#,
+            r#"(?i)^([^/\\]+)[/\\]\1([-|_](mainline|bcc|tbc|classic|vanilla|forever|camelot))?\.toc$"#,
         )
         .unwrap(),
         file_parsing_regex,
@@ -1183,6 +1183,33 @@ fn split_dependencies_into_vec(value: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_camelot_toc_for_forever() {
+        let root_dir = tempfile::tempdir().unwrap();
+        let addon_dir = root_dir.path().join("EllesmereUIForeverEssentials");
+        std::fs::create_dir(&addon_dir).unwrap();
+        std::fs::write(
+            addon_dir.join("EllesmereUIForeverEssentials_Camelot.toc"),
+            "## Title: EllesmereUI Forever Essentials\n## Version: 10.1.7\n",
+        )
+        .unwrap();
+
+        let folders = async_std::task::block_on(parse_addon_folders(
+            root_dir.path(),
+            Flavor::Forever,
+            &["EllesmereUIForeverEssentials".to_owned()],
+            &[],
+        ));
+
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0].id, "EllesmereUIForeverEssentials");
+        assert_eq!(folders[0].version.as_deref(), Some("10.1.7"));
+        assert!(RE_PARSING_PATTERNS
+            .initial_inclusion_regex
+            .is_match("EllesmereUIForeverEssentials\\EllesmereUIForeverEssentials_Camelot.toc")
+            .unwrap());
+    }
 
     #[test]
     fn empty_fingerprint_lookup_does_not_call_remote_service() {
