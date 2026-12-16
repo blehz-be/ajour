@@ -141,8 +141,8 @@ pub async fn remove_addon_cache_entry(
     }
 }
 
-/// Removes addon cache entires that have folder
-/// names that are missing in the input `folders`
+/// Removes addon cache entries with no installed folders and prunes missing
+/// folders from entries that still have installed folders.
 ///
 /// Pass `false` to save_cache for testing purposes
 pub async fn remove_addon_entries_with_missing_folders(
@@ -160,31 +160,63 @@ pub async fn remove_addon_entries_with_missing_folders(
     // Get entries for flavor
     let entries = addon_cache.get_mut_for_flavor(flavor);
 
-    // Get the idx of any entry that has a folder name that's missing
-    // from our input folders
-    let entries_to_delete = entries
-        .iter()
-        .cloned()
-        .enumerate()
-        .filter(|(_, entry)| !entry.folder_names.iter().all(|f| folder_names.contains(f)))
-        .map(|(idx, _)| idx)
-        .collect::<Vec<_>>();
+    let mut changed = false;
+    let mut entries_to_delete = 0;
 
-    if !entries_to_delete.is_empty() {
-        // Remove each entry, accounting for offset since items shift left on
-        // each remove
-        for (offset, idx) in entries_to_delete.iter().enumerate() {
-            entries.remove(*idx - offset);
+    entries.retain_mut(|entry| {
+        let previous_folder_count = entry.folder_names.len();
+        let missing_folders = entry
+            .folder_names
+            .iter()
+            .filter(|name| !folder_names.contains(name))
+            .cloned()
+            .collect::<Vec<_>>();
+        entry
+            .folder_names
+            .retain(|name| folder_names.contains(name));
+
+        if !missing_folders.is_empty() {
+            changed = true;
+            log::debug!(
+                "Pruning cached addon entry {} because folders are missing: {:?}",
+                entry.title,
+                missing_folders
+            );
         }
 
-        // Persist changes to filesystem
-        if save_cache {
-            addon_cache.save()?;
+        if entry.folder_names.is_empty() {
+            log::debug!(
+                "Removing cached addon entry {} because none of its folders are installed",
+                entry.title
+            );
+            entries_to_delete += 1;
+            return false;
         }
+
+        if !entry.folder_names.contains(&entry.primary_folder_id) {
+            log::debug!(
+                "Changing primary folder for cached addon {} from {} to {}",
+                entry.title,
+                entry.primary_folder_id,
+                entry.folder_names[0]
+            );
+            entry.primary_folder_id = entry.folder_names[0].clone();
+            changed = true;
+        }
+
+        debug_assert_eq!(
+            previous_folder_count - missing_folders.len(),
+            entry.folder_names.len()
+        );
+        true
+    });
+
+    if changed && save_cache {
+        addon_cache.save()?;
     }
 
     // Return number of entries deleted
-    Ok(entries_to_delete.len())
+    Ok(entries_to_delete)
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -331,9 +363,8 @@ mod test {
                 cache
             };
 
-            // Remove partial 1 folder from the first 10, then all folders of
-            // the last 10. Only the middle 10 folders are fully in tact,
-            // meaning on the 2nd entry should remain after this operation
+            // Remove half of the first entry and all folders of the last entry.
+            // Keep the first two entries, pruning the missing folders from the first.
             let num_deleted = remove_addon_entries_with_missing_folders(
                 cache.clone(),
                 flavor,
@@ -343,7 +374,7 @@ mod test {
             .await
             .unwrap();
 
-            assert_eq!(num_deleted, 2);
+            assert_eq!(num_deleted, 1);
 
             let mut cache_lock = cache.lock().await;
 
@@ -351,7 +382,14 @@ mod test {
 
             let names = entries.iter().map(|e| e.title.clone()).collect::<Vec<_>>();
 
-            assert_eq!(names, vec!["Test2".to_string()]);
+            assert_eq!(names, vec!["Test1".to_string(), "Test2".to_string()]);
+            assert_eq!(
+                entries[0].folder_names,
+                (6..=10)
+                    .map(|idx| format!("folder_{}", idx))
+                    .collect::<Vec<_>>()
+            );
+            assert_eq!(entries[0].primary_folder_id, "folder_6");
         });
     }
 }
