@@ -92,6 +92,7 @@ pub(crate) fn metadata_from_tukui_package(package: TukuiPackage) -> RepositoryMe
             date_time,
             file_id: None,
             modules: vec![],
+            source_archive: false,
         };
 
         // Since Tukui does not support release channels, our default is 'stable'.

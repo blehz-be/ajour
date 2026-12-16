@@ -354,9 +354,17 @@ impl Addon {
 
         match self.repository_kind() {
             Some(RepositoryKind::Git(GitKind::Github)) => {
-                let tag = self
-                    .relevant_release_package(default_release_channel)
-                    .map(|r| r.version);
+                let package = self.relevant_release_package(default_release_channel);
+
+                if package
+                    .as_ref()
+                    .map(|package| package.source_archive)
+                    .unwrap_or(false)
+                {
+                    return url;
+                }
+
+                let tag = package.map(|r| r.version);
 
                 if let Some(tag) = tag {
                     url.map(|url| format!("{}/tag/{}", url, tag))
@@ -385,7 +393,14 @@ impl Addon {
         &self,
         default_release_channel: GlobalReleaseChannel,
     ) -> Result<Changelog, RepositoryError> {
-        let text = if let Some(repo) = self.repository.as_ref() {
+        let is_source_archive = self
+            .relevant_release_package(default_release_channel)
+            .map(|package| package.source_archive)
+            .unwrap_or(false);
+
+        let text = if is_source_archive {
+            None
+        } else if let Some(repo) = self.repository.as_ref() {
             repo.get_changelog(self.release_channel, default_release_channel)
                 .await?
         } else {
@@ -484,6 +499,10 @@ impl Addon {
     /// checks if `remote_version` is a sub_slice of `local_version`.
     fn is_updatable_by_version_comparison(&self, remote_package: &RemotePackage) -> bool {
         if let Some(version) = self.version() {
+            if remote_package.source_archive {
+                return version != remote_package.version;
+            }
+
             let srv = strip_non_digits(&remote_package.version);
             let slv = strip_non_digits(version);
 
@@ -585,6 +604,39 @@ impl PartialEq for Addon {
 impl PartialOrd for Addon {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.title().cmp(other.title()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_archive_updates_compare_commit_versions_exactly() {
+        let mut addon = Addon::empty("Addon");
+        let mut repository = RepositoryPackage::from_source_url(
+            crate::config::Flavor::Forever,
+            "https://github.com/owner/addon".parse().unwrap(),
+        )
+        .unwrap();
+        repository.metadata.version = Some("0123456".to_owned());
+        addon.set_repository(repository);
+
+        let remote_package = RemotePackage {
+            version: "0123456".to_owned(),
+            download_url: String::new(),
+            file_id: None,
+            date_time: None,
+            modules: vec![],
+            source_archive: true,
+        };
+        assert!(!addon.is_updatable(&remote_package));
+
+        let updated_package = RemotePackage {
+            version: "abcdef0".to_owned(),
+            ..remote_package
+        };
+        assert!(addon.is_updatable(&updated_package));
     }
 }
 

@@ -245,6 +245,7 @@ pub struct RemotePackage {
     pub file_id: Option<i64>,
     pub date_time: Option<DateTime<Utc>>,
     pub modules: Vec<String>,
+    pub source_archive: bool,
 }
 
 impl PartialOrd for RemotePackage {

@@ -62,6 +62,10 @@ pub fn install_from_source(url: Uri, flavor: Flavor) -> Result<()> {
 
         addon.update_addon_folders(addon_folders);
 
+        if let Some(package) = addon.relevant_release_package(global_release_channel) {
+            addon.set_version(package.version);
+        }
+
         // Update cache with new entry
         if let Ok(entry) = AddonCacheEntry::try_from(&addon) {
             update_addon_cache(addon_cache.clone(), entry, flavor).await?;

@@ -120,6 +120,74 @@ mod github {
                 .await
                 .map_err(|_| RepositoryError::GitMissingRelease { url: url.clone() })?;
 
+            if releases.is_empty() {
+                let tags_url = format!("https://api.github.com/repos/{}/{}/tags", author, repo);
+                let mut resp = request_async(&tags_url, vec![], None).await?;
+                let tags: Vec<Tag> =
+                    resp.json()
+                        .await
+                        .map_err(|_| RepositoryError::GitMissingRelease {
+                            url: tags_url.clone(),
+                        })?;
+                let (version, download_url, changelog_url) = if let Some(tag) = tags.first() {
+                    (
+                        tag.name.clone(),
+                        tag.zipball_url.clone(),
+                        format!(
+                            "https://github.com/{}/{}/commits/{}",
+                            author, repo, tag.name
+                        ),
+                    )
+                } else {
+                    let commits_url = format!(
+                        "https://api.github.com/repos/{}/{}/commits?per_page=1",
+                        author, repo
+                    );
+                    let mut resp = request_async(&commits_url, vec![], None).await?;
+                    let commits: Vec<Commit> =
+                        resp.json()
+                            .await
+                            .map_err(|_| RepositoryError::GitMissingRelease {
+                                url: commits_url.clone(),
+                            })?;
+                    let commit = commits
+                        .first()
+                        .ok_or(RepositoryError::GitMissingRelease { url: commits_url })?;
+
+                    (
+                        short_sha(&commit.sha),
+                        format!(
+                            "https://api.github.com/repos/{}/{}/zipball/{}",
+                            author, repo, commit.sha
+                        ),
+                        format!(
+                            "https://github.com/{}/{}/commit/{}",
+                            author, repo, commit.sha
+                        ),
+                    )
+                };
+                let mut remote_packages = HashMap::new();
+                remote_packages.insert(
+                    ReleaseChannel::Stable,
+                    RemotePackage {
+                        version,
+                        download_url,
+                        file_id: None,
+                        date_time: None,
+                        modules: vec![],
+                        source_archive: true,
+                    },
+                );
+
+                return Ok(RepositoryMetadata {
+                    website_url: Some(self.url.to_string()),
+                    changelog_url: Some(changelog_url),
+                    remote_packages,
+                    title: Some(repo.to_string()),
+                    ..Default::default()
+                });
+            }
+
             let stable_release = releases.iter().find(|r| !r.prerelease);
             let beta_release = releases.iter().find(|r| r.prerelease);
 
@@ -350,6 +418,7 @@ mod github {
                 date_time,
                 file_id: None,
                 modules: vec![],
+                source_archive: false,
             };
 
             remote_packages.insert(release_channel, remote_package);
@@ -374,9 +443,30 @@ mod github {
         pub browser_download_url: String,
     }
 
+    #[derive(Debug, Deserialize, Clone)]
+    pub struct Tag {
+        pub name: String,
+        pub zipball_url: String,
+    }
+
+    #[derive(Debug, Deserialize, Clone)]
+    pub struct Commit {
+        pub sha: String,
+    }
+
+    fn short_sha(sha: &str) -> String {
+        sha.chars().take(7).collect()
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn short_sha_uses_seven_characters() {
+            assert_eq!(short_sha("0123456789abcdef"), "0123456");
+            assert_eq!(short_sha("abc"), "abc");
+        }
 
         fn release_with_assets(names: &[&str]) -> Release {
             Release {
@@ -595,6 +685,7 @@ mod gitlab {
                     date_time,
                     file_id: None,
                     modules: vec![],
+                    source_archive: false,
                 };
 
                 remote_packages.insert(ReleaseChannel::Stable, remote_package);

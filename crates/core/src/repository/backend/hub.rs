@@ -64,6 +64,7 @@ pub(crate) fn metadata_from_hub_package(flavor: Flavor, package: HubPackage) -> 
                 date_time,
                 file_id: Some(release.id),
                 modules: vec![],
+                source_archive: false,
             };
 
             if release.prerelease {

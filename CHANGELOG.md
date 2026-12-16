@@ -14,6 +14,21 @@ and `Removed`.
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-16
+
+### Packaging
+
+- Update dependencies and enable Linux builds using XWayland.
+
+### Added
+
+- Install GitHub addons from tags or, when no tags exist, the latest commit.
+
+### Fixed
+
+- Recognize Camelot-suffixed TOC files when scanning WoW Forever addons.
+- Keep cached repository tracking when some addon folders are missing.
+
 ## [1.3.2] - 2021-09-23
 
 ### Added
